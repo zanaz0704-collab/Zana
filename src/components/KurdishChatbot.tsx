@@ -33,9 +33,23 @@ function formatTimestamp(): string {
  * without using dangerouslySetInnerHTML.
  */
 function renderSafeRichText(text: string): React.ReactNode {
-  const tokenRegex = /(\*\*[^*]+\*\*|https?:\/\/[^\s)]+|t\.me\/[A-Za-z0-9_]+)/g;
+  const tokenRegex = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|https?:\/\/[^\s)]+|t\.me\/[A-Za-z0-9_]+)/g;
   const parts = text.split(tokenRegex);
   return parts.map((part, idx) => {
+    const mdLink = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
+    if (mdLink) {
+      return (
+        <a
+          key={idx}
+          href={mdLink[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline decoration-[#00F5D4]/70 underline-offset-2 text-[#6A1B9A] dark:text-[#00F5D4] font-medium"
+        >
+          {mdLink[1]}
+        </a>
+      );
+    }
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
         <strong key={idx} className="font-semibold">
@@ -140,6 +154,9 @@ export const KurdishChatbot: React.FC<KurdishChatbotProps> = ({
     setInput('');
     setLoading(true);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+
     try {
       const res = await fetch(CHAT_API_ENDPOINT, {
         method: 'POST',
@@ -149,9 +166,22 @@ export const KurdishChatbot: React.FC<KurdishChatbotProps> = ({
           lang: chatLangMode,
           history: historyForApi,
         }),
+        signal: controller.signal,
       });
-      const data = await res.json().catch(() => ({}));
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json')
+        ? await res.json().catch(() => ({}))
+        : {};
       if (!res.ok || typeof data?.reply !== 'string') {
+        if (res.status === 404 || !contentType.includes('application/json')) {
+          throw new Error(
+            lang === 'ku'
+              ? 'سێرڤەری چات (/api/chat) لەسەر ئەم لینکە چالاک نییە. دڵنیابە لەوەی وەک ئەپێکی Full-Stack (Node.js) پابلیش کراوە.'
+              : lang === 'ar'
+              ? 'خادم الدردشة (/api/chat) غير متاح على هذا الرابط. تأكد من النشر كتطبيق Full-Stack (Node.js).'
+              : 'The chat backend (/api/chat) is not reachable on this host. Please publish with the Node.js server enabled.'
+          );
+        }
         throw new Error(data?.error || t.errorMsg);
       }
 
@@ -165,18 +195,24 @@ export const KurdishChatbot: React.FC<KurdishChatbotProps> = ({
         },
       ]);
     } catch (err) {
+      const isTimeout = err instanceof DOMException && err.name === 'AbortError';
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: 'assistant',
-          text: err instanceof Error ? err.message : t.errorMsg,
+          text: isTimeout
+            ? t.errorMsg
+            : err instanceof Error
+            ? err.message
+            : t.errorMsg,
           timestamp: formatTimestamp(),
           isError: true,
           retryQuery: cleaned,
         },
       ]);
     } finally {
+      window.clearTimeout(timeoutId);
       setLoading(false);
     }
   };

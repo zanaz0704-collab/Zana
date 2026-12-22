@@ -10,7 +10,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const isProduction = process.env.NODE_ENV === 'production';
+const isBundledServer = path.basename(__filename) === 'server.js';
+const isProduction = process.env.NODE_ENV === 'production' || isBundledServer;
 
 // Server-side Gemini client (API key remains exclusively on the server)
 function createGeminiClient(): GoogleGenAI {
@@ -156,9 +157,16 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
-  // Simple health route
+  // Simple health routes
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true });
+    res.json({ ok: true, mode: isProduction ? 'production' : 'development' });
+  });
+
+  app.get('/api/chat/health', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      configured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()),
+    });
   });
 
   // Admin status
@@ -331,6 +339,7 @@ async function startServer() {
         model: 'gemini-helium',
         system_instruction: `${CHATBOT_SYSTEM_INSTRUCTION}\n\n${languageHint}`,
         input: prompt,
+        generation_config: { thinking_level: 'low' },
         store: false,
       });
 
@@ -363,6 +372,11 @@ async function startServer() {
     }
   });
 
+  // Return JSON 404 for unknown API endpoints instead of SPA index.html
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -371,7 +385,9 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname);
+    const distPath = fs.existsSync(path.join(__dirname, 'index.html'))
+      ? path.resolve(__dirname)
+      : path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
