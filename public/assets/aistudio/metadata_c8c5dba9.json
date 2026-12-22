@@ -1,0 +1,6 @@
+{
+  "name": "Eng. Zana — Structural Engineering & AI",
+  "description": "Personal engineering portfolio and tri-lingual educational platform for Eng. Zana (@eng.zana_), University of Duhok. Explore structural tips, site guides, AI prompts, Google Chat study rooms, and the Kurdish AI assistant powered by Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
